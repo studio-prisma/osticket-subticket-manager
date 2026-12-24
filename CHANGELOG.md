@@ -31,6 +31,9 @@ Base: upstream v2.1.1 (6bd1975)
 
 Merges upstream v2.1.0 and v2.1.1, which fix GHSA-rwj8-69p4-ww6m. This fork had closed the same gaps in 2.0.5 to 2.0.9; where the two versions differed, the stricter rule stays. `scp/subtickets.php` and `scp/ajax-subticket.php` have changed: if `scp/` is not writable for the web server, copy both from `scp-files/`.
 
+### Added
+- The child ticket list in the ticket view starts collapsed from four tickets on. The line above it shows how many there are and how many are still open. Uses the browser's own `<details>`, so it works with the keyboard and without JavaScript.
+
 ### Changed
 - A subticket from the new-ticket form is linked only if the agent's role in the department of the new ticket has the permission `ticket.link`; the permission on the parent alone is no longer enough.
 - Both queue indicators (script and queue column) count only subtickets the agent sees in osTicket's ticket lists.

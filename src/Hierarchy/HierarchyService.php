@@ -49,6 +49,7 @@ final class HierarchyService
         $sql = "SELECT t.ticket_id, t.number,
                        cdata.subject as subject,
                        s.name as status,
+                       s.state as state,
                        t.created
                 FROM " . Table::name('ticket') . " t
                 LEFT JOIN " . Table::name('ticket__cdata') . " cdata ON t.ticket_id = cdata.ticket_id
@@ -75,6 +76,7 @@ final class HierarchyService
                 'number' => $row['number'],
                 'subject' => $row['subject'] ?? '',
                 'status' => $row['status'] ?? 'Unknown',
+                'state' => $row['state'] ?? null,
                 'created' => $row['created'],
             ];
         }

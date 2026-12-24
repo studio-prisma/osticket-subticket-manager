@@ -16,6 +16,9 @@ namespace SubticketManager\UI;
  */
 final class PanelRenderer
 {
+    /** From this number of child tickets on, the list starts collapsed */
+    private const COLLAPSE_FROM = 4;
+
     private string $pluginUrl;
 
     public function __construct(string $pluginUrl)
@@ -126,11 +129,15 @@ HTML;
         $html .= '<h3>Child Tickets</h3>';
 
         if (!empty($children)) {
-            $html .= '<ul class="children-list">';
+            $list = '<ul class="children-list">';
             foreach ($children as $child) {
-                $html .= $this->renderChildItem($ticketId, $child);
+                $list .= $this->renderChildItem($ticketId, $child);
             }
-            $html .= '</ul>';
+            $list .= '</ul>';
+
+            $html .= count($children) >= self::COLLAPSE_FROM
+                ? $this->renderCollapsedChildren($children, $list)
+                : $list;
         } else {
             $html .= '<p class="no-data">No child tickets</p>';
         }
@@ -139,6 +146,24 @@ HTML;
         $html .= '</div>';
 
         return $html;
+    }
+
+    /**
+     * Wrap a long list in a native <details>, closed at first.
+     *
+     * The summary says how many of the tickets are still open, so nothing
+     * that needs work hides behind the click. Works without JavaScript.
+     */
+    private function renderCollapsedChildren(array $children, string $list): string
+    {
+        $total = count($children);
+        $open = count(array_filter($children, static function (array $child): bool {
+            return ($child['state'] ?? null) === 'open';
+        }));
+
+        return '<details class="children-details"><summary><strong>' . $total . ' child tickets</strong> '
+            . '<span class="status-label">' . $open . ' open</span></summary>'
+            . $list . '</details>';
     }
 
     /**
@@ -247,6 +272,13 @@ HTML;
     list-style: none;
     padding: 0;
     margin: 10px 0;
+}
+
+.children-details > summary {
+    padding: 10px;
+    border: 1px solid #ddd;
+    border-radius: 3px;
+    cursor: pointer;
 }
 
 .child-item {
