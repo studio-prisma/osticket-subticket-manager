@@ -17,6 +17,18 @@ require_once dirname(__DIR__) . '/bootstrap.php';
 
 class OverviewFilterTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $GLOBALS['__test_staff_permission'] = true;
+    }
+
+    protected function tearDown(): void
+    {
+        $GLOBALS['__test_staff_permission'] = false;
+        parent::tearDown();
+    }
+
     private function filterFor(array $visibleIds): OverviewFilter
     {
         return new OverviewFilter(new TicketAccessGuard(

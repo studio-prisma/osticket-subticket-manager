@@ -44,6 +44,7 @@ class SubticketControllerTest extends TestCase
 
         // Create controller instance (GREEN phase - now works!)
         $this->controller = new \SubticketController($this->plugin);
+        $this->mockStaffPermissions(true);
 
         // Setup test ticket data
         $this->testTickets = array(
@@ -433,16 +434,16 @@ class SubticketControllerTest extends TestCase
      */
     public function testLinkExistingTicketReturnsSuccessResponseWhenLinkSucceeds()
     {
-        // Mock successful link operation (plugin->linkTicketByNumber returns true)
-        // linkTicketByNumber needs:
-        //   1. SELECT to convert parent number to ID (getTicketIdByNumber)
-        //   2. SELECT to validate child exists
-        //   3. SELECT to validate parent exists
-        //   4. UPDATE to link tickets
+        // Mock every query of a successful link operation
         $this->mockMultipleDbQueries(array(
             array(array('ticket_id' => 1)), // Parent number -> ID conversion
+            array(),                        // getParent(child): no current parent
             array(array('ticket_id' => 2)), // Child exists
             array(array('ticket_id' => 1)), // Parent exists
+            array(),                        // Parent is a root ticket
+            array(),                        // Children of the parent
+            array(),                        // Depth of the parent
+            array(),                        // Status of the parent
             true // UPDATE succeeds
         ));
 
@@ -521,8 +522,8 @@ class SubticketControllerTest extends TestCase
         // Mock staff permissions
         $this->mockStaffPermissions(true);
 
-        // Test invalid parent ticket IDs
-        $invalidIds = array(null, 0, -1, 'abc');
+        // Test invalid parent ticket numbers
+        $invalidIds = array(null, '', ' ');
         $childId = $this->testTickets['child1']['ticket_id'];
 
         foreach ($invalidIds as $invalidId) {
@@ -530,7 +531,7 @@ class SubticketControllerTest extends TestCase
             $response = $this->controller->linkExistingTicket($childId, $invalidId, 'valid-csrf-token-12345');
 
             $this->assertFalse($response['success']);
-            $this->assertEquals('Invalid parent ticket ID/number', $response['message']);
+            $this->assertEquals('Invalid parent ticket number', $response['message']);
             $this->assertEmpty($response['data']);
         }
 

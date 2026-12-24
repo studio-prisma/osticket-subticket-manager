@@ -16,10 +16,10 @@ Parent/child ticket links for osTicket 1.18: a panel in the staff ticket view to
 osTicket stores a parent for every ticket (`ticket_pid`) and has API methods for it, but no user interface. This plugin adds the interface:
 
 - **Panel in the ticket view**: parent ticket and child tickets above the ticket tabs, with link, unlink and "Create Subticket" actions.
-- **Queue indicator**: a code-fork icon with the number of children next to parent tickets in every queue list.
+- **Queue indicator**: a code-fork icon with the number of children the agent can access next to parent tickets in every queue list.
 - **Parent badge**: "Parent Ticket (X Sub-Tickets)" below the ticket number.
 - **Hand-off into the new-ticket form**: "Create Subticket" opens osTicket's regular new-ticket form; the created ticket is linked to the parent.
-- **Admin overview**: `scp/subtickets.php` lists the hierarchies of the installation.
+- **Admin overview**: `scp/subtickets.php` lists the hierarchies of the tickets the agent can access.
 - **Permission-aware**: every read, link and unlink goes through osTicket's own `Ticket::checkStaffPerm()` and the `ticket.link` role permission. Tickets the agent may not view are not shown.
 - **Configurable limits**: maximum depth, maximum children per parent, nesting, open-parent requirement.
 - **No core modifications**: the plugin uses osTicket's signals and copies two pages into `scp/`; it patches no core file.
@@ -55,13 +55,13 @@ Installing from git instead of the release package requires `composer install --
 
 **Create a subticket.** Open the parent ticket, click **Create Subticket** in the Child Tickets section. osTicket's new-ticket form opens; the ticket created there is linked to the parent. The hand-off expires after 10 minutes and is used once.
 
-**Link an existing ticket.** Open the ticket that is to become a child, click **Link to Parent**, enter the parent's ticket number or id, confirm.
+**Link an existing ticket.** Open the ticket that is to become a child, click **Link to Parent**, enter the parent's ticket number, confirm.
 
 **Unlink.** In the child's Parent Ticket section click **Unlink from Parent**, or in the parent's Child Tickets list click **Unlink** next to the child.
 
 **Indicators.** Queue lists show a code-fork icon with the child count on parent tickets; the ticket view shows the parent badge below the ticket number.
 
-Who may link or unlink is decided by osTicket: the agent needs access to **both** tickets and the `ticket.link` permission in the effective role.
+Who may link or unlink is decided by osTicket: the agent needs access to **both** tickets and the `ticket.link` permission in the effective role. Moving or unlinking a subticket also needs both for its current parent, a subticket from the new-ticket form also needs `ticket.link` in the department it is created in. Administrators follow the same rules.
 
 ---
 
@@ -88,11 +88,13 @@ composer install
 vendor/bin/phpunit
 ```
 
-100 unit tests run against mocks of the osTicket classes (`tests/mocks/`): access checks for every AJAX action and the hand-off, cycle and limit enforcement, the table prefix (a subprocess with `TABLE_PREFIX=acme_`), the queue indicator injection into `<head>`, the panel rendering, and the plugin directory resolution of the AJAX handler. CI runs them on PHP 7.4 to 8.3 and builds the release package on every pull request.
+187 unit tests run against mocks of the osTicket classes (`tests/mocks/`): access checks for every AJAX action and the hand-off, cycle and limit enforcement, the table prefix (a subprocess with `TABLE_PREFIX=acme_`), the queue indicator injection into `<head>`, the panel rendering, and the plugin directory resolution of the AJAX handler. CI runs them on PHP 7.4 to 8.3 and builds the release package on every pull request.
 
 **Verified against a live osTicket 1.18.4** (PHP 8.2, Apache 2.4 with `AllowOverride All`, MariaDB 10.11, table prefix `acme_`), installed from the v2.0.5 release package with the fixes of the following release, as a non-admin agent with access to one of two departments: panel in the ticket view, `document.compatMode === "CSS1Compat"`, link and unlink within the agent's department, link to a ticket of another department refused without disclosing it, cycle refused, hand-off from **Create Subticket** links the new ticket, queue icon with child count, admin overview, client portal without panel or hierarchy data, logged-out endpoint redirects to the login, `action=version` answers 403 to a non-admin, writing actions without the CSRF token answer 400. The smoke test in [docs/INSTALL.md](docs/INSTALL.md#5-smoke-test) is that list; run it after installing on your own instance.
 
-**Not verified:** PHP 8.4, osTicket versions other than 1.18.4, nginx, and the update path from a version before 2.0.5.
+**Version 2.2.0 verified against a live osTicket 1.18.5** (PHP 8.4, Apache 2.4, MariaDB 12.3, table prefix `acme_`, read-only `scp/`), over HTTP without a browser: every access rule above for an agent with one department and for a client, the queue indicator on HTML, PJAX and PDF responses, and the hand-off including its refusals. The buttons of the panel were not clicked in a browser.
+
+**Not verified:** other osTicket versions, nginx, and the update path from a version before 2.0.5.
 
 ---
 
@@ -102,7 +104,7 @@ vendor/bin/phpunit
 - **`scp/` must be writable by the PHP user.** The two pages are copied into osTicket's `scp/` directory on enable and again whenever the plugin version changes. A read-only `scp/` leaves the panel without its AJAX endpoint.
 - **JavaScript is served from `include/plugins/`.** The panel script and the queue indicator are loaded from `include/plugins/<plugin dir>/js/`. osTicket's `include/.htaccess` denies that path; without an exception for the `js/` directory the panel renders but does nothing, and the queue icons stay empty.
 - **The deployed pages outlive a disabled plugin.** `scp/subtickets.php` and `scp/ajax-subticket.php` stay in place until the plugin is uninstalled. Both sit behind osTicket's staff login.
-- **The admin overview is system-wide** and shows the first 100 relationships to every agent, by design. It shows ticket numbers and statuses only.
+- **The hierarchy overview shows the first 100 subtickets** the agent can access.
 - **One copy of the plugin per installation.** The AJAX handler finds the plugin by searching `include/plugins/*/class.SubticketPlugin.php`; a second copy makes it stop with a 500.
 - **PHP 8.4 is not in the CI matrix.**
 

@@ -68,71 +68,43 @@ include(STAFFINC_DIR . 'header.inc.php');
     <h1>Ticket Hierarchies</h1>
 
     <p style="margin-bottom: 20px; color: #666;">
-        Overview of all parent-child ticket relationships in the system.
+        Overview of the parent-child relationships of the tickets you can access.
     </p>
 
     <?php
-    // Respect the configured table prefix (TABLE_PREFIX in ost-config.php)
-    $tblPrefix = defined('TABLE_PREFIX') ? TABLE_PREFIX : 'ost_';
-    $tblTicket = $tblPrefix . 'ticket';
-    $tblStatus = $tblPrefix . 'ticket_status';
+    // Fetch linked tickets the agent sees in ticket lists. The rule is part of
+    // the query, so the limit counts tickets the agent may see.
+    $tickets = Ticket::objects()
+        ->filter(array('ticket_pid__gt' => 0))
+        ->filter($thisstaff->getTicketsVisibility())
+        ->distinct('ticket_id')
+        ->order_by('ticket_pid', 'created')
+        ->limit(100);
 
-    // Fetch all tickets with parent relationships
-    // Simple query - we'll use osTicket Ticket class to get subject
-    $sql = "SELECT t.ticket_id, t.number, t.ticket_pid,
-                   s.name as status,
-                   t.created
-            FROM {$tblTicket} t
-            LEFT JOIN {$tblStatus} s ON t.status_id = s.id
-            WHERE t.ticket_pid IS NOT NULL AND t.ticket_pid > 0
-            ORDER BY t.ticket_pid, t.created ASC
-            LIMIT 100";
-
-    $result = db_query($sql);
     $rows = array();
-
-    while ($row = db_fetch_array($result)) {
-        $rows[] = $row;
+    foreach ($tickets as $ticket) {
+        $rows[] = array(
+            'ticket_id' => $ticket->getId(),
+            'ticket_pid' => $ticket->getPid(),
+            'number' => $ticket->getNumber(),
+            'subject' => $ticket->getSubject(),
+            'status' => $ticket->getStatus()->getName(),
+            'created' => $ticket->getCreateDate(),
+        );
     }
 
-    // Only children the agent may view, grouped by parent
+    // Only children the agent may open, grouped by parent
     $subtickets = $overviewFilter->visibleChildren($rows);
 
-    foreach ($subtickets as $parentId => $children) {
-        foreach ($children as $i => $row) {
-            // Use osTicket Ticket class to get subject
-            $ticket = Ticket::lookup($row['ticket_id']);
-            $subtickets[$parentId][$i]['subject'] = $ticket ? $ticket->getSubject() : 'Unknown';
-        }
-    }
-
-    // Get parent ticket info
-    $parentIds = array_keys($subtickets);
+    // Parent ticket info, null without access
     $parents = array();
-
-    if (!empty($parentIds)) {
-        foreach ($parentIds as $parentId) {
-            if (!$overviewFilter->showParent((int)$parentId)) {
-                $parents[$parentId] = array('restricted' => true);
-                continue;
-            }
-
-            $ticket = Ticket::lookup($parentId);
-            if ($ticket) {
-                $parents[$parentId] = array(
-                    'ticket_id' => $parentId,
-                    'number' => $ticket->getNumber(),
-                    'subject' => $ticket->getSubject(),
-                    'status' => $ticket->getStatus()->getName()
-                );
-            } else {
-                $parents[$parentId] = array(
-                    'number' => 'Unknown',
-                    'subject' => 'Unknown',
-                    'status' => 'Unknown'
-                );
-            }
-        }
+    foreach (array_keys($subtickets) as $parentId) {
+        $ticket = $overviewFilter->showParent($parentId) ? Ticket::lookup($parentId) : null;
+        $parents[$parentId] = $ticket ? array(
+            'number' => $ticket->getNumber(),
+            'subject' => $ticket->getSubject(),
+            'status' => $ticket->getStatus()->getName(),
+        ) : null;
     }
     ?>
 
@@ -155,10 +127,10 @@ include(STAFFINC_DIR . 'header.inc.php');
             </tr>
             <?php else: ?>
             <?php foreach ($subtickets as $parentId => $children):
-                $parent = $parents[$parentId] ?? array('number' => 'Unknown', 'subject' => 'Unknown', 'status' => 'Unknown');
+                $parent = $parents[$parentId];
             ?>
             <tr>
-                <?php if (!empty($parent['restricted'])): ?>
+                <?php if (!$parent): ?>
                 <td colspan="3"><em>Parent ticket you cannot access</em></td>
                 <?php else: ?>
                 <td>
@@ -174,7 +146,7 @@ include(STAFFINC_DIR . 'header.inc.php');
                     <ul style="margin: 0; padding-left: 20px;">
                         <?php foreach ($children as $child): ?>
                         <li>
-                            <a href="tickets.php?id=<?php echo $child['ticket_id']; ?>" target="_blank">
+                            <a href="tickets.php?id=<?php echo (int)$child['ticket_id']; ?>" target="_blank">
                                 #<?php echo Format::htmlchars($child['number']); ?>
                             </a>
                             - <?php echo Format::htmlchars($child['subject']); ?>

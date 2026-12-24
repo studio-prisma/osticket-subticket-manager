@@ -8,7 +8,6 @@
  * Usage:
  * - GET  /scp/ajax-subticket.php?action=children&tid=123
  * - GET  /scp/ajax-subticket.php?action=batch_parent_status&ticket_ids=1,2,3
- * - GET  /scp/ajax-subticket.php?action=version            (admins only)
  * - POST /scp/ajax-subticket.php?action=link
  * - POST /scp/ajax-subticket.php?action=unlink
  *
@@ -53,18 +52,14 @@ if (!file_exists($controllerFile)) {
 
 require_once($controllerFile);
 
-// Get plugin instance with info from plugin.php
+// Get plugin instance
 $pluginFile = $pluginDir . '/class.SubticketPlugin.php';
-$pluginInfoFile = $pluginDir . '/plugin.php';
 
 if (!class_exists('SubticketPlugin')) {
     require_once($pluginFile);
 }
 
-// Load plugin info and set it on the instance
-$pluginInfo = file_exists($pluginInfoFile) ? include($pluginInfoFile) : array();
 $plugin = new SubticketPlugin();
-$plugin->info = $pluginInfo;  // Set info so getVersion() works
 
 $controller = new SubticketController($plugin);
 
@@ -74,16 +69,6 @@ $action = $_REQUEST['action'] ?? '';
 // Route to controller method
 try {
     switch ($action) {
-        case 'version':
-            // GET /scp/ajax-subticket.php?action=version
-            // Admins only: which plugin version answers here.
-            if (!method_exists($thisstaff, 'isAdmin') || !$thisstaff->isAdmin()) {
-                Http::response(403, json_encode(array('error' => 'Access denied')), 'application/json');
-            }
-
-            Http::response(200, json_encode(array('plugin_version' => $plugin->getVersion())), 'application/json');
-            break;
-
         case 'children':
             // GET /scp/ajax-subticket.php?action=children&tid=123
             $tid = $_GET['tid'] ?? null;

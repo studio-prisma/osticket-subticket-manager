@@ -6,7 +6,7 @@ Only the latest minor release of this fork receives security fixes. Older tags a
 
 | Version | Supported |
 |---|---|
-| 2.0.x | yes |
+| 2.2.x | yes |
 | everything older | no |
 
 The upstream project [markus-michalski/osticket-subticket-manager](https://github.com/markus-michalski/osticket-subticket-manager) has its own release line. Fixes made here are offered upstream as pull requests; whether and when they land there is the upstream maintainer's decision.
@@ -27,9 +27,9 @@ Please do not include ticket contents, customer data or database dumps in a repo
 
 ## In Scope
 
-The plugin exposes an AJAX endpoint (`scp/ajax-subticket.php`), an admin overview (`scp/subtickets.php`), a panel in the staff ticket view and a session hand-off from the ticket view into the new-ticket form. A real finding looks like one of these:
+The plugin exposes an AJAX endpoint (`scp/ajax-subticket.php`), a hierarchy overview (`scp/subtickets.php`), a panel in the staff ticket view and a session hand-off from the ticket view into the new-ticket form. A real finding looks like one of these:
 
-- **Access to a ticket outside the agent's permission.** An agent reads, links or unlinks a ticket they may not view, through the AJAX endpoint or through the `subticket_parent` session hand-off. The reference is osTicket's own `Ticket::checkStaffPerm()`; anything the plugin allows beyond that is a finding.
+- **Access to a ticket outside the agent's permission.** An agent reads, counts, links or unlinks a ticket they may not view, through the AJAX endpoint, the hierarchy overview or the `subticket_parent` session hand-off. The reference is osTicket's own `Ticket::checkStaffPerm()`; anything the plugin allows beyond that is a finding.
 - **The panel or any hierarchy data in the client portal.** The panel, parent or child numbers, subjects or statuses rendered for a client or an unauthenticated visitor.
 - **Cycle protection bypass.** A link that makes a ticket its own ancestor, or a chain that escapes the depth and children limits in a way the configuration does not allow.
 - **Information disclosure in AJAX responses.** File system paths, stack traces, SQL, PHP or server details, or data of tickets the agent may not view, in any response of `scp/ajax-subticket.php`.
@@ -41,8 +41,6 @@ The plugin exposes an AJAX endpoint (`scp/ajax-subticket.php`), an admin overvie
 Documented design decisions are not findings. Naming them here saves everyone a round trip.
 
 - **Vulnerabilities in osTicket core.** Report those to the [osTicket project](https://github.com/osTicket/osTicket/security).
-- **`batch_parent_status` reveals that a ticket has children.** The action returns the number of children for a list of ticket ids and nothing else; it exists so the queue indicator can be drawn. It does not return ticket data.
-- **The admin overview is system-wide.** `scp/subtickets.php` lists all parent/child relationships of the installation to every agent. That is the page's purpose, and it shows ticket numbers and statuses only.
 - **Anything requiring an already-compromised agent account, admin account or server.**
 - **Findings in development dependencies** (`phpunit`, `mockery`, `phpstan`). They are not part of the release package; Dependabot tracks them.
 - **The plugin stays reachable after it is disabled.** `scp/ajax-subticket.php` and `scp/subtickets.php` remain in osTicket's `scp/` directory until the plugin is uninstalled; both sit behind `staff.inc.php`. Documented in [docs/INSTALL.md](docs/INSTALL.md).

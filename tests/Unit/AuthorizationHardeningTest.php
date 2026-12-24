@@ -6,7 +6,9 @@
  * - the subticket_parent hand-off (scope, lifetime, consumption)
  * - access checks on the AJAX read and write paths
  * - cycle detection limits and the configured hierarchy limits
- * - the staff-only ticket-view panel with redaction
+ * - the ticket-view panel with redaction
+ *
+ * TicketAccessTest covers the same rules through osTicket's permission model.
  */
 
 namespace SubticketManager\Tests\Unit;
@@ -25,6 +27,9 @@ class AuthorizationHardeningTest extends TestCase
 {
     private const TOKEN = 'valid-csrf-token-12345';
 
+    /** @var array<string, mixed> */
+    private $server;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -34,9 +39,9 @@ class AuthorizationHardeningTest extends TestCase
 
         $_SESSION = [];
         $_GET = [];
+        $this->server = $_SERVER;
         $_SERVER['SCRIPT_NAME'] = '/scp/tickets.php';
 
-        $GLOBALS['__test_is_staff_area'] = true;
         $GLOBALS['__test_staff_permission'] = true;
         $GLOBALS['__test_csrf_token'] = self::TOKEN;
     }
@@ -46,10 +51,10 @@ class AuthorizationHardeningTest extends TestCase
         reset_test_db_queries();
         ConfigCache::resetInstance();
 
+        $_SERVER = $this->server;
         $_SESSION = [];
         $_GET = [];
 
-        $GLOBALS['__test_is_staff_area'] = true;
         $GLOBALS['__test_staff_permission'] = false;
         $GLOBALS['__test_ticket_access'] = true;
 
@@ -84,6 +89,22 @@ class AuthorizationHardeningTest extends TestCase
     {
         $GLOBALS['__test_mock_results'] = $results;
         $GLOBALS['__test_mock_index'] = 0;
+    }
+
+    /**
+     * Queries of a link of ticket 99 to parent 7 that passes every check
+     */
+    private function mockSuccessfulLink(): void
+    {
+        $this->mockQueries([
+            [['ticket_id' => 99]],      // child exists
+            [['ticket_id' => 7]],       // parent exists
+            [['ticket_pid' => null]],   // isDescendant: parent 7 is a root
+            [['child_count' => 0]],     // countChildren(parent)
+            [['ticket_pid' => null]],   // getDepth(parent)
+            [['state' => 'open']],      // parent status
+            true,                       // UPDATE
+        ]);
     }
 
     private function updateQueries(): array
@@ -157,6 +178,7 @@ class AuthorizationHardeningTest extends TestCase
     {
         $handler = $this->handler($this->guardAllowing([7]));
         $_SESSION[TicketEventHandler::SESSION_KEY] = ['id' => 7, 'expires' => time() - 1];
+        $this->mockSuccessfulLink();
 
         $handler->onTicketCreated(new \Ticket(['ticket_id' => 99]));
 
@@ -168,6 +190,7 @@ class AuthorizationHardeningTest extends TestCase
     {
         $handler = $this->handler($this->guardAllowing([7]));
         $_SESSION[TicketEventHandler::SESSION_KEY] = 7;
+        $this->mockSuccessfulLink();
 
         $handler->onTicketCreated(new \Ticket(['ticket_id' => 99]));
 
@@ -175,22 +198,11 @@ class AuthorizationHardeningTest extends TestCase
         $this->assertArrayNotHasKey(TicketEventHandler::SESSION_KEY, $_SESSION);
     }
 
-    public function testCandidateIsNotAppliedOutsideTheStaffArea(): void
-    {
-        $GLOBALS['__test_is_staff_area'] = false;
-        $handler = $this->handler($this->guardAllowing([7, 99]));
-        $_SESSION[TicketEventHandler::SESSION_KEY] = ['id' => 7, 'expires' => time() + 100];
-
-        $handler->onTicketCreated(new \Ticket(['ticket_id' => 99]));
-
-        $this->assertEmpty($this->updateQueries(), 'a client-portal ticket must never be linked');
-        $this->assertArrayNotHasKey(TicketEventHandler::SESSION_KEY, $_SESSION);
-    }
-
     public function testCandidateRequiresLinkPermissionOnTheParent(): void
     {
         $handler = $this->handler($this->guardAllowing([]));
         $_SESSION[TicketEventHandler::SESSION_KEY] = ['id' => 7, 'expires' => time() + 100];
+        $this->mockSuccessfulLink();
 
         $handler->onTicketCreated(new \Ticket(['ticket_id' => 99]));
 
@@ -203,15 +215,7 @@ class AuthorizationHardeningTest extends TestCase
         $handler = $this->handler($this->guardAllowing([7]));
         $_SESSION[TicketEventHandler::SESSION_KEY] = ['id' => 7, 'expires' => time() + 100];
 
-        $this->mockQueries([
-            [['ticket_id' => 99]],      // child exists
-            [['ticket_id' => 7]],       // parent exists
-            [['ticket_pid' => null]],   // isDescendant: parent 7 is a root
-            [['child_count' => 0]],     // countChildren(parent)
-            [['ticket_pid' => null]],   // getDepth(parent)
-            [['state' => 'open']],      // parent status
-            true,                       // UPDATE
-        ]);
+        $this->mockSuccessfulLink();
 
         $handler->onTicketCreated(new \Ticket(['ticket_id' => 99]));
 
@@ -309,35 +313,6 @@ class AuthorizationHardeningTest extends TestCase
         $this->assertSame(\SubticketController::ACCESS_DENIED_MESSAGE, $response['message']);
     }
 
-    public function testBatchParentStatusCountsOnlyVisibleTickets(): void
-    {
-        $controller = $this->controller($this->guardAllowing([1]));
-        $this->mockQueries([
-            [['ticket_id' => 1, 'child_count' => 2]],
-        ]);
-
-        $response = $controller->getBatchParentStatus('1,2');
-
-        $this->assertTrue($response['success']);
-        $this->assertSame(['is_parent' => true, 'child_count' => 2], $response['data'][1]);
-        $this->assertSame(['is_parent' => false, 'child_count' => 0], $response['data'][2]);
-        $queries = get_test_db_queries();
-        $this->assertCount(1, $queries);
-        $this->assertStringContainsString('IN (1)', $queries[0]['query']);
-    }
-
-    public function testBatchParentStatusRunsNoQueryWhenNothingIsVisible(): void
-    {
-        $controller = $this->controller($this->guardAllowing([]));
-
-        $response = $controller->getBatchParentStatus('3,4');
-
-        $this->assertTrue($response['success']);
-        $this->assertSame(['is_parent' => false, 'child_count' => 0], $response['data'][3]);
-        $this->assertSame(['is_parent' => false, 'child_count' => 0], $response['data'][4]);
-        $this->assertEmpty(get_test_db_queries());
-    }
-
     public function testUnlinkRequiresAccessToTheCurrentParent(): void
     {
         $controller = $this->controller($this->guardAllowing([2]));
@@ -352,13 +327,16 @@ class AuthorizationHardeningTest extends TestCase
         $this->assertEmpty($this->updateQueries());
     }
 
-    public function testCreateActionNoLongerExists(): void
+    public function testEndpointOffersTheKnownActionsOnly(): void
     {
         $this->assertFalse(method_exists(\SubticketController::class, 'createSubticket'));
-        $this->assertStringNotContainsString(
-            "case 'create'",
-            (string)file_get_contents(dirname(__DIR__, 2) . '/scp-files/ajax-subticket.php')
+
+        preg_match_all(
+            "/case '([a-z_]+)':/",
+            (string)file_get_contents(dirname(__DIR__, 2) . '/scp-files/ajax-subticket.php'),
+            $actions
         );
+        $this->assertSame(['children', 'link', 'unlink', 'batch_parent_status'], $actions[1]);
     }
 
     public function testPositiveIntegerValidationRejectsNumericLookalikes(): void
@@ -490,17 +468,6 @@ class AuthorizationHardeningTest extends TestCase
     // Ticket-view panel
     // ------------------------------------------------------------------
 
-    public function testPanelIsNotRenderedOutsideTheStaffArea(): void
-    {
-        $GLOBALS['__test_is_staff_area'] = false;
-        $handler = $this->handler($this->guardAllowing([1, 5]));
-
-        $html = $handler->onTicketView(new \Ticket(['ticket_id' => 5]), 'tok');
-
-        $this->assertSame('', $html, 'client portal must not get the staff panel');
-        $this->assertEmpty(get_test_db_queries(), 'no hierarchy lookup for a client request');
-    }
-
     public function testPanelRedactsParentTheAgentMayNotView(): void
     {
         $handler = $this->handler($this->guardAllowing([5]));
@@ -533,7 +500,6 @@ class AuthorizationHardeningTest extends TestCase
         $this->assertStringContainsString('Visible child', $html);
         $this->assertStringNotContainsString('Hidden child', $html);
         $this->assertStringNotContainsString('100007', $html);
-        $this->assertStringContainsString('1 child ticket not shown (no access)', $html);
-        $this->assertStringContainsString('(2 Sub-Tickets)', $html, 'badge keeps the true count');
+        $this->assertStringContainsString('(1 Sub-Ticket)', $html, 'the badge must not reveal hidden children');
     }
 }

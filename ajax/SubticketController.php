@@ -236,7 +236,7 @@ class SubticketController {
      * AJAX endpoint: POST /scp/ajax-subticket.php?action=link
      *
      * @param int $childId Child ticket ID to link
-     * @param int|string $parentId Parent ticket number (as shown to agents)
+     * @param string|int $parentId Parent ticket number, not the internal ID
      * @param string|null $csrfToken CSRF token for security validation
      * @return array JSON response with structure:
      *   {
@@ -246,7 +246,7 @@ class SubticketController {
      *   }
      */
     public function linkExistingTicket($childId, $parentId, $csrfToken = null) {
-        subticket_log('linkExistingTicket called', "childId=$childId, parentId=$parentId");
+        subticket_log('linkExistingTicket called');
 
         // Check rate limit (DoS protection)
         if ($rateLimitError = $this->checkRateLimit()) {
@@ -255,14 +255,12 @@ class SubticketController {
 
         // 1. Validate child ticket ID
         if (!$this->isValidPositiveInteger($childId)) {
-            subticket_log('Invalid child ticket ID', "childId=$childId");
             return $this->errorResponse('Invalid child ticket ID');
         }
 
-        // 2. Validate parent ticket ID or number
-        if (!$this->isValidPositiveInteger($parentId)) {
-            subticket_log('Invalid parent ticket ID/number', "parentId=$parentId");
-            return $this->errorResponse('Invalid parent ticket ID/number');
+        // 2. Validate parent ticket number
+        if (!$this->isValidTicketNumber($parentId)) {
+            return $this->errorResponse('Invalid parent ticket number');
         }
 
         // 3. Validate CSRF token and permissions
@@ -285,7 +283,7 @@ class SubticketController {
         // not tell which ticket numbers exist.
         $resolvedParentId = $this->plugin->getTicketIdByNumber($parentId);
         if ($resolvedParentId === null) {
-            subticket_log('Parent number not found', "parentNumber=$parentId");
+            subticket_log('Parent number not found');
             return $this->errorResponse(self::ACCESS_DENIED_MESSAGE);
         }
 
@@ -331,9 +329,9 @@ class SubticketController {
      * Used by queue-indicator.js to show parent icons in ticket lists.
      *
      * The ids come from the queue the agent is looking at, but the endpoint
-     * accepts any id. Child counts are only reported for tickets the agent
-     * may view; every other id answers is_parent=false, the same as a ticket
-     * without children.
+     * accepts any id. Only parents and children the agent sees in ticket
+     * lists count; every other id answers is_parent=false, the same as a
+     * ticket without children.
      *
      * @param string $ticketIds Comma-separated list of ticket IDs
      * @return array Success response with parent status data
@@ -358,52 +356,28 @@ class SubticketController {
             return $this->errorResponse('Too many ticket IDs (max 100)');
         }
 
-        // Only tickets the agent may view get a real count
-        $visibleIds = array_values(array_filter($ids, function ($id) {
-            return $this->accessGuard->canView((int)$id);
-        }));
+        $data = array_fill_keys($ids, ['is_parent' => false, 'child_count' => 0]);
 
-        $data = [];
-        $result = null;
+        $idsList = implode(',', $ids);
+        $result = db_query("SELECT ticket_id, ticket_pid FROM " . Table::name('ticket')
+            . " WHERE ticket_pid IN ($idsList)");
 
-        if (!empty($visibleIds)) {
-            // Build query to get child counts for all tickets in one query
-            $idsList = implode(',', array_map('intval', $visibleIds));
-
-            $sql = "SELECT
-                        parent.ticket_id,
-                        COUNT(child.ticket_id) as child_count
-                    FROM " . Table::name('ticket') . " parent
-                    LEFT JOIN " . Table::name('ticket') . " child ON parent.ticket_id = child.ticket_pid
-                    WHERE parent.ticket_id IN ($idsList)
-                    GROUP BY parent.ticket_id";
-
-            $result = db_query($sql);
-
-            if (!$result) {
-                return $this->errorResponse('Database query failed');
-            }
+        if (!$result) {
+            return $this->errorResponse('Database query failed');
         }
 
-        // Build result array
-        while ($result && ($row = db_fetch_array($result))) {
-            $ticketId = (int)$row['ticket_id'];
-            $childCount = (int)$row['child_count'];
-
-            $data[$ticketId] = [
-                'is_parent' => $childCount > 0,
-                'child_count' => $childCount
-            ];
+        $children = [];
+        while ($row = db_fetch_array($result)) {
+            $children[(int)$row['ticket_pid']][] = (int)$row['ticket_id'];
         }
 
-        // Fill in missing tickets (tickets that weren't found in DB)
-        foreach ($ids as $id) {
-            if (!isset($data[$id])) {
-                $data[$id] = [
-                    'is_parent' => false,
-                    'child_count' => 0
-                ];
-            }
+        $visible = $this->accessGuard->filterVisible(
+            array_values(array_unique(array_merge(array_keys($children), ...array_values($children))))
+        );
+
+        foreach (array_intersect(array_keys($children), $visible) as $parentId) {
+            $count = count(array_intersect($children[$parentId], $visible));
+            $data[$parentId] = ['is_parent' => $count > 0, 'child_count' => $count];
         }
 
         return $this->successResponse('Parent status retrieved', $data);
@@ -417,7 +391,7 @@ class SubticketController {
      * Validate if value is a positive integer
      *
      * Accepts integers and strings of digits without sign, decimal point or
-     * exponent. Used for ticket ID and ticket number validation.
+     * exponent. Used for internal ticket IDs, see isValidTicketNumber().
      *
      * @param mixed $value Value to validate
      * @return bool True if valid positive integer, false otherwise
@@ -432,6 +406,24 @@ class SubticketController {
         }
 
         return preg_match('/^[1-9][0-9]*$/', $value) === 1;
+    }
+
+    /**
+     * Check if a value can be a ticket number
+     *
+     * The format is configurable in osTicket and may contain letters. The
+     * database column holds 20 characters.
+     *
+     * @param mixed $value
+     */
+    private function isValidTicketNumber($value): bool {
+        if (!is_string($value) && !is_int($value)) {
+            return false;
+        }
+
+        $length = mb_strlen(trim((string)$value));
+
+        return $length > 0 && $length <= 20;
     }
 
     /**

@@ -11,8 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Changed
-- CI: all GitHub actions pinned to commit SHAs instead of tags; actionlint runs from the shared
-  action in `github-config-security-workflow` with checksum check (security workflow v1.2.1).
+- Nothing yet
 
 ### Deprecated
 - Nothing yet
@@ -25,6 +24,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Nothing yet
+
+## [2.2.0] - Unreleased
+
+Base: upstream v2.1.1 (6bd1975)
+
+Merges upstream v2.1.0 and v2.1.1, which fix GHSA-rwj8-69p4-ww6m. This fork had closed the same gaps in 2.0.5 to 2.0.9; where the two versions differed, the stricter rule stays. `scp/subtickets.php` and `scp/ajax-subticket.php` have changed: if `scp/` is not writable for the web server, copy both from `scp-files/`.
+
+### Changed
+- A subticket from the new-ticket form is linked only if the agent's role in the department of the new ticket has the permission `ticket.link`; the permission on the parent alone is no longer enough.
+- Both queue indicators (script and queue column) count only subtickets the agent sees in osTicket's ticket lists.
+- The panel no longer tells how many child tickets are hidden from the agent, and its badge counts the visible ones only.
+- The hierarchy overview applies the agent's ticket visibility in the query, so its limit of 100 covers tickets the agent may see instead of the first 100 of the installation.
+- CI: all GitHub actions pinned to commit SHAs instead of tags; actionlint runs from the shared action in `github-config-security-workflow` with checksum check (security workflow v1.2.1).
+
+### Removed
+- The `version` action of `scp/ajax-subticket.php`.
+
+### Fixed
+- Parent tickets are found by numbers with leading zeros or letters (upstream issue #20).
+- The queue indicator script is added to staff HTML pages only: printing a ticket sends a valid PDF again, and exports stay unchanged.
+- Browsers load the panel script again after an update.
+- Opening the new-ticket form without a parent forgets the parent of an earlier, abandoned subticket form.
+
+### Security
+- The batch parent status counted child tickets the agent cannot access.
 
 ## [2.0.9] - 2026-10-27
 
@@ -172,6 +196,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add QueueColumnAnnotation mock for PHPUnit tests
 - Add missing Queue mock for PHPUnit tests
 
+[2.2.0]: https://github.com/studio-prisma/osticket-subticket-manager/releases/tag/v2.2.0
 [2.0.9]: https://github.com/studio-prisma/osticket-subticket-manager/releases/tag/v2.0.9
 [2.0.8]: https://github.com/studio-prisma/osticket-subticket-manager/releases/tag/v2.0.8
 [2.0.7]: https://github.com/studio-prisma/osticket-subticket-manager/releases/tag/v2.0.7

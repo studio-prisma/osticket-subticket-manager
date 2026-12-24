@@ -129,7 +129,7 @@ Configuration: **Admin Panel → Manage → Plugins → Subticket Manager → In
 
 ## 5. Smoke test
 
-The install is not finished until every line below produces the stated result. Use a **non-admin agent** with the `ticket.link` role permission and access to one of two departments; an admin passes every check regardless of the permission logic.
+The install is not finished until every line below produces the stated result. Use a **non-admin agent** with the `ticket.link` role permission and access to one of two departments; an admin follows the same rules but usually has access to every department.
 
 | Test | Expected |
 |---|---|
@@ -142,7 +142,7 @@ The install is not finished until every line below produces the stated result. U
 | **Unlink** from the parent | panel shows no parent; icon disappears from the queue list |
 | Open the same ticket in the client portal (log in as the ticket's user) | no panel, no parent or child numbers anywhere in the page source |
 | `scp/ajax-subticket.php?action=children&tid=<id>` in a private window (logged out) | redirect to the staff login |
-| `scp/ajax-subticket.php?action=version` as the non-admin agent | HTTP 403 |
+| `scp/ajax-subticket.php?action=version` as the agent | HTTP 400, `Invalid action`; any other answer means `scp/` still holds the file of an older version |
 | `scp/subtickets.php` as the agent | the overview page, listing the links made above |
 
 **Abort if** any row disagrees. Use the kill switch from §0 and investigate offline; the web server error log carries `[SUBTICKET-PLUGIN]` lines.
@@ -172,7 +172,7 @@ Run before declaring the install done. Each row is a decision, not a suggestion.
 4. Open any staff page. The version change triggers a fresh copy of the two pages into `scp/`; `scp/.subticket-deployed-version` now shows the new version.
 5. Run the smoke test (step 5).
 
-**Abort if** `scp/.subticket-deployed-version` still shows the old version after a staff request: `scp/` is not writable, and the old `ajax-subticket.php` serves the new panel.
+**Abort if** `scp/.subticket-deployed-version` still shows the old version after a staff request: `scp/` is not writable, and the old `ajax-subticket.php` serves the new panel. Copy `subtickets.php` and `ajax-subticket.php` from the plugin's `scp-files/` to `scp/` by hand.
 
 ---
 
@@ -194,10 +194,10 @@ If the two pages are still there, `scp/` was not writable during uninstall; remo
 
 ## Known limitations
 
-- Verified on osTicket 1.18.4, PHP 8.2, Apache 2.4 (`AllowOverride All`, stock `include/.htaccess`), MariaDB 10.11, table prefix `acme_`: every row of the smoke test and the security gate above, as a non-admin agent. Not verified: PHP 8.4, other osTicket versions, nginx, and the update path from a version before 2.0.5. The CI suite runs against mocks of the osTicket classes; the smoke test above is the live check for your own instance.
+- Verified on osTicket 1.18.4, PHP 8.2, Apache 2.4 (`AllowOverride All`, stock `include/.htaccess`), MariaDB 10.11, table prefix `acme_`: every row of the smoke test and the security gate above, as a non-admin agent. 2.2.0 was checked over HTTP on osTicket 1.18.5 with PHP 8.4, see the README. Not verified: other osTicket versions, nginx, and the update path from a version before 2.0.5. The CI suite runs against mocks of the osTicket classes; the smoke test above is the live check for your own instance.
 - No automatic status workflow (auto-close, cascading status or assignment).
 - `scp/` must be writable on enable and on every update; the two pages stay reachable while the plugin is disabled.
-- The admin overview is system-wide and limited to 100 rows.
+- The hierarchy overview is limited to 100 subtickets.
 - One copy of the plugin per installation.
 
 ## Troubleshooting

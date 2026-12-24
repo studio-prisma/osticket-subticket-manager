@@ -27,15 +27,14 @@ final class PanelRenderer
      * Render the complete subticket panel
      *
      * @param int $ticketId Current ticket ID
-     * @param array|null $parent Parent ticket data; ['ticket_id' => n, 'restricted' => true] when the agent may not view it
+     * @param array|null $parent Parent ticket data; ['restricted' => true] when the agent may not view it
      * @param array<int, array> $children Child tickets the agent may view
      * @param string $csrfToken CSRF token for AJAX
-     * @param int $hiddenChildren Number of child tickets left out because the agent may not view them
      * @return string Complete HTML output
      */
-    public function render(int $ticketId, ?array $parent, array $children, string $csrfToken, int $hiddenChildren = 0): string
+    public function render(int $ticketId, ?array $parent, array $children, string $csrfToken): string
     {
-        $html = $this->renderPanel($ticketId, $parent, $children, $csrfToken, $hiddenChildren);
+        $html = $this->renderPanel($ticketId, $parent, $children, $csrfToken);
         $html .= $this->getCss();
         $html .= $this->getJavaScript();
 
@@ -45,20 +44,20 @@ final class PanelRenderer
     /**
      * Render the panel HTML structure
      */
-    private function renderPanel(int $ticketId, ?array $parent, array $children, string $csrfToken, int $hiddenChildren = 0): string
+    private function renderPanel(int $ticketId, ?array $parent, array $children, string $csrfToken): string
     {
         $html = '<div class="subticket-panel section-break" data-ticket-id="' . $ticketId . '" data-csrf-token="' . htmlspecialchars($csrfToken) . '">';
 
         // Parent ticket badge
-        if (!empty($children) || $hiddenChildren > 0) {
-            $html .= $this->renderParentBadge(count($children) + $hiddenChildren);
+        if (!empty($children)) {
+            $html .= $this->renderParentBadge(count($children));
         }
 
         // Parent section
         $html .= $this->renderParentSection($ticketId, $parent);
 
         // Children section
-        $html .= $this->renderChildrenSection($ticketId, $children, $hiddenChildren);
+        $html .= $this->renderChildrenSection($ticketId, $children);
 
         $html .= '</div>';
 
@@ -89,7 +88,7 @@ HTML;
         $html = '<div class="subticket-section parent-section">';
         $html .= '<h3>Parent Ticket</h3>';
 
-        if ($parent && !empty($parent['restricted'])) {
+        if (!empty($parent['restricted'])) {
             // The agent may not view the parent: no number, no subject, no link, no unlink.
             $html .= '<p class="no-data">This ticket is linked to a parent ticket you cannot access.</p>';
         } elseif ($parent) {
@@ -121,7 +120,7 @@ HTML;
     /**
      * Render the children section
      */
-    private function renderChildrenSection(int $ticketId, array $children, int $hiddenChildren = 0): string
+    private function renderChildrenSection(int $ticketId, array $children): string
     {
         $html = '<div class="subticket-section children-section">';
         $html .= '<h3>Child Tickets</h3>';
@@ -132,13 +131,8 @@ HTML;
                 $html .= $this->renderChildItem($ticketId, $child);
             }
             $html .= '</ul>';
-        } elseif ($hiddenChildren === 0) {
+        } else {
             $html .= '<p class="no-data">No child tickets</p>';
-        }
-
-        if ($hiddenChildren > 0) {
-            $plural = $hiddenChildren > 1 ? 's' : '';
-            $html .= '<p class="no-data">' . $hiddenChildren . ' child ticket' . $plural . ' not shown (no access)</p>';
         }
 
         $html .= '<button type="button" data-action="create-child" data-ticket-id="' . $ticketId . '" class="button button-primary subticket-action">Create Subticket</button>';
@@ -306,7 +300,9 @@ CSS;
      */
     public function getJavaScript(): string
     {
-        $jsUrl = $this->pluginUrl . '/js/subticket-panel.js';
+        // Browsers load the script again after an update
+        $modified = (int)@filemtime(dirname(__DIR__, 2) . '/js/subticket-panel.js');
+        $jsUrl = $this->pluginUrl . '/js/subticket-panel.js?v=' . $modified;
 
         return <<<JS
 <script>

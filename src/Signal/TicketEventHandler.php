@@ -71,7 +71,7 @@ final class TicketEventHandler
             return '';
         }
 
-        if (!$this->isStaffRequest()) {
+        if (!$this->accessGuard->isStaffRequest()) {
             $this->log('Not a staff request', 'Panel suppressed');
             return '';
         }
@@ -97,7 +97,7 @@ final class TicketEventHandler
 
         if ($parent && !$this->accessGuard->canView((int)$parent['ticket_id'])) {
             $this->log('Parent redacted', 'Agent may not view ticket ' . $parent['ticket_id']);
-            $parent = ['ticket_id' => (int)$parent['ticket_id'], 'restricted' => true];
+            $parent = ['restricted' => true];
         }
 
         $visibleChildren = [];
@@ -106,12 +106,11 @@ final class TicketEventHandler
                 $visibleChildren[] = $child;
             }
         }
-        $hiddenChildren = count($children) - count($visibleChildren);
 
         $this->log('Parent ticket', $parent ? 'found' : 'none');
-        $this->log('Children count', count($visibleChildren) . ' visible, ' . $hiddenChildren . ' hidden');
+        $this->log('Children count', count($visibleChildren) . ' visible of ' . count($children));
 
-        $html = $this->panelRenderer->render($ticketId, $parent, $visibleChildren, $csrfToken, $hiddenChildren);
+        $html = $this->panelRenderer->render($ticketId, $parent, $visibleChildren, $csrfToken);
         $this->log('Rendered HTML length', strlen($html) . ' bytes');
 
         return $html;
@@ -124,7 +123,8 @@ final class TicketEventHandler
      * It is only consumed when
      *  - the request runs in the staff area with an authenticated agent,
      *  - the candidate has not expired,
-     *  - the agent may link the parent ticket (Ticket::checkStaffPerm), and
+     *  - the agent may link the parent ticket (Ticket::checkStaffPerm),
+     *  - the agent's role in the new ticket's department allows linking, and
      *  - HierarchyService::linkTicket() accepts the pair (existence, cycle,
      *    configured limits).
      * A client opening a ticket through the portal never reaches the link.
@@ -154,13 +154,18 @@ final class TicketEventHandler
             return;
         }
 
-        if (!$this->isStaffRequest() || !$this->accessGuard->hasStaff()) {
+        if (!$this->accessGuard->isStaffRequest()) {
             $this->log('SECURITY: parent candidate ignored', 'No authenticated agent in this request');
             return;
         }
 
         if (!$this->accessGuard->canLink($parentId)) {
             $this->log('SECURITY: parent candidate ignored', "Agent may not link ticket $parentId");
+            return;
+        }
+
+        if (!$this->accessGuard->canLinkIn((int)$object->getDeptId())) {
+            $this->log('SECURITY: parent candidate ignored', 'Agent may not link tickets in the new department');
             return;
         }
 
@@ -194,17 +199,20 @@ final class TicketEventHandler
      * Remember the parent ticket while the agent fills in the new-ticket form
      *
      * Only the staff "open new ticket" form (scp/tickets.php?a=open) may set
-     * the candidate. Authorization happens in onTicketCreated(), because at
-     * bootstrap time osTicket has not authenticated the agent yet.
+     * the candidate. Opening the form without the parameter clears an earlier
+     * value; sending the form keeps it. Authorization happens in
+     * onTicketCreated(), because at bootstrap time osTicket has not
+     * authenticated the agent yet.
      */
     public function storeParentFromUrl(): void
     {
-        if (!isset($_GET['subticket_parent'])) {
+        if (!$this->isNewTicketForm()) {
             return;
         }
 
-        if (!$this->isNewTicketForm()) {
-            $this->log('SECURITY: subticket_parent ignored', 'Not the staff new-ticket form');
+        unset($_SESSION[self::SESSION_KEY]);
+
+        if (!isset($_GET['subticket_parent'])) {
             return;
         }
 
@@ -232,18 +240,39 @@ final class TicketEventHandler
      */
     public function shouldLoadQueueIndicator(): bool
     {
-        $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
-        $scriptName = basename($script);
         $queuePages = ['tickets.php', 'open.php', 'closed.php', 'answered.php', 'overdue.php', 'assigned.php'];
 
-        if (basename(dirname($script)) !== 'scp') {
-            $this->log('Skipping queue indicator', "Not a staff page (current: $script)");
+        if (!in_array($this->staffPage(), $queuePages, true)) {
+            $this->log('Skipping queue indicator', 'Not on a staff queue page');
             return false;
         }
 
-        if (!in_array($scriptName, $queuePages, true)) {
-            $this->log('Skipping queue indicator', "Not on queue page (current: $scriptName)");
+        return true;
+    }
+
+    /**
+     * Check if the queue indicator may be added to the finished response
+     *
+     * Call this when the page is finished. OSTSCPINC, which is set for staff
+     * pages only, and the content type are not available during bootstrap.
+     * Responses with a fixed length must keep their size.
+     *
+     * @param array<int, string> $headers Response headers, see headers_list()
+     */
+    public function acceptsQueueIndicator(array $headers): bool
+    {
+        if (!defined('OSTSCPINC')) {
             return false;
+        }
+
+        foreach ($headers as $header) {
+            if (stripos($header, 'Content-Length:') === 0) {
+                return false;
+            }
+
+            if (stripos($header, 'Content-Type:') === 0 && stripos($header, 'text/html') === false) {
+                return false;
+            }
         }
 
         return true;
@@ -272,38 +301,28 @@ final class TicketEventHandler
     }
 
     /**
-     * Is this request served by the staff control panel?
+     * Does this request open the staff "open new ticket" form?
      *
-     * STAFFINC_DIR is defined globally in osTicket's bootstrap.php and says
-     * nothing about the current request. OSTSCPINC is defined by
-     * scp/staff.inc.php only, after the agent has been authenticated.
+     * Sending the form is a POST to the same URL and does not count.
      */
-    private function isStaffRequest(): bool
+    private function isNewTicketForm(): bool
     {
-        global $__test_is_staff_area;
-
-        if (isset($__test_is_staff_area)) {
-            return (bool)$__test_is_staff_area;
-        }
-
-        return defined('OSTSCPINC');
+        return ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST'
+            && $this->staffPage() === 'tickets.php'
+            && ($_GET['a'] ?? null) === 'open';
     }
 
     /**
-     * Is this the staff "open new ticket" form?
+     * Name of the requested page below scp/, or null for any other page
      *
      * Decided from the script path because plugins are bootstrapped before
      * staff.inc.php defines OSTSCPINC.
      */
-    private function isNewTicketForm(): bool
+    private function staffPage(): ?string
     {
         $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
 
-        if (basename($script) !== 'tickets.php' || basename(dirname($script)) !== 'scp') {
-            return false;
-        }
-
-        return ($_GET['a'] ?? null) === 'open';
+        return basename(dirname($script)) === 'scp' ? basename($script) : null;
     }
 
     /**

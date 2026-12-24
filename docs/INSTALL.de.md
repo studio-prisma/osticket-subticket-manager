@@ -129,7 +129,7 @@ Konfiguration: **Admin Panel → Manage → Plugins → Subticket Manager → In
 
 ## 5. Smoke-Test
 
-Die Installation ist erst fertig, wenn jede Zeile das angegebene Ergebnis liefert. Mit einem **Nicht-Admin-Agenten** prüfen, der das Rollenrecht `ticket.link` und Zugriff auf eines von zwei Departments hat; ein Admin besteht jede Prüfung unabhängig von der Berechtigungslogik.
+Die Installation ist erst fertig, wenn jede Zeile das angegebene Ergebnis liefert. Mit einem **Nicht-Admin-Agenten** prüfen, der das Rollenrecht `ticket.link` und Zugriff auf eines von zwei Departments hat; für einen Admin gelten dieselben Regeln, er hat aber meist Zugriff auf alle Departments.
 
 | Test | Erwartet |
 |---|---|
@@ -142,7 +142,7 @@ Die Installation ist erst fertig, wenn jede Zeile das angegebene Ergebnis liefer
 | **Unlink** vom Elternticket | Panel zeigt kein Elternticket; Symbol verschwindet aus der Queue-Liste |
 | Dasselbe Ticket im Kundenportal öffnen (als Benutzer des Tickets anmelden) | kein Panel, keine Eltern- oder Kindnummern irgendwo im Seitenquelltext |
 | `scp/ajax-subticket.php?action=children&tid=<id>` in einem privaten Fenster (abgemeldet) | Umleitung zum Agenten-Login |
-| `scp/ajax-subticket.php?action=version` als Nicht-Admin-Agent | HTTP 403 |
+| `scp/ajax-subticket.php?action=version` als der Agent | HTTP 400, `Invalid action`; jede andere Antwort heißt: in `scp/` liegt noch die Datei einer älteren Version |
 | `scp/subtickets.php` als der Agent | die Übersichtsseite mit den oben angelegten Verknüpfungen |
 
 **Abbruch, wenn** eine Zeile abweicht. Kill-Switch aus §0 ziehen und offline untersuchen; das Fehlerprotokoll des Webservers enthält `[SUBTICKET-PLUGIN]`-Zeilen.
@@ -172,7 +172,7 @@ Vor dem Abschluss durchgehen. Jede Zeile ist eine Entscheidung, kein Vorschlag.
 4. Eine beliebige Agentenseite öffnen. Der Versionswechsel löst eine frische Kopie der beiden Seiten nach `scp/` aus; `scp/.subticket-deployed-version` zeigt jetzt die neue Version.
 5. Smoke-Test durchführen (Schritt 5).
 
-**Abbruch, wenn** `scp/.subticket-deployed-version` nach einem Agenten-Request noch die alte Version zeigt: `scp/` ist nicht schreibbar, und die alte `ajax-subticket.php` bedient das neue Panel.
+**Abbruch, wenn** `scp/.subticket-deployed-version` nach einem Agenten-Request noch die alte Version zeigt: `scp/` ist nicht schreibbar, und die alte `ajax-subticket.php` bedient das neue Panel. `subtickets.php` und `ajax-subticket.php` von Hand aus `scp-files/` des Plugins nach `scp/` kopieren.
 
 ---
 
@@ -194,10 +194,10 @@ Liegen die beiden Seiten noch da, war `scp/` bei der Deinstallation nicht schrei
 
 ## Bekannte Grenzen
 
-- Geprüft auf osTicket 1.18.4, PHP 8.2, Apache 2.4 (`AllowOverride All`, mitgelieferte `include/.htaccess`), MariaDB 10.11, Tabellen-Prefix `acme_`: jede Zeile des Smoke-Tests und des Security-Gates oben, als Nicht-Admin-Agentin. Nicht geprüft: PHP 8.4, andere osTicket-Versionen, nginx und der Update-Pfad von einer Version vor 2.0.5. Die CI-Tests laufen gegen Mocks der osTicket-Klassen; der Smoke-Test oben ist die Live-Prüfung für die eigene Instanz.
+- Geprüft auf osTicket 1.18.4, PHP 8.2, Apache 2.4 (`AllowOverride All`, mitgelieferte `include/.htaccess`), MariaDB 10.11, Tabellen-Prefix `acme_`: jede Zeile des Smoke-Tests und des Security-Gates oben, als Nicht-Admin-Agentin. 2.2.0 wurde über HTTP auf osTicket 1.18.5 mit PHP 8.4 geprüft, siehe README. Nicht geprüft: andere osTicket-Versionen, nginx und der Update-Pfad von einer Version vor 2.0.5. Die CI-Tests laufen gegen Mocks der osTicket-Klassen; der Smoke-Test oben ist die Live-Prüfung für die eigene Instanz.
 - Kein automatischer Status-Workflow (Auto-Close, kaskadierender Status oder kaskadierende Zuweisung).
 - `scp/` muss beim Aktivieren und bei jedem Update schreibbar sein; die beiden Seiten bleiben erreichbar, solange das Plugin deaktiviert ist.
-- Die Admin-Übersicht ist systemweit und auf 100 Zeilen begrenzt.
+- Die Hierarchie-Übersicht ist auf 100 Subtickets begrenzt.
 - Eine Kopie des Plugins je Installation.
 
 ## Troubleshooting

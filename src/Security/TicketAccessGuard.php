@@ -5,15 +5,11 @@ declare(strict_types=1);
 namespace SubticketManager\Security;
 
 /**
- * TicketAccessGuard - answers "may the current agent see / link this ticket?"
+ * TicketAccessGuard - What the current agent may do with a ticket
  *
- * All decisions go through osTicket's own Ticket::checkStaffPerm(), which
- * covers department access, assignment, referral and the role permission.
- * Nothing in the plugin re-implements that logic.
- *
- * Tests pass a closure that decides per ticket id; the legacy global
- * $__test_ticket_access is honoured as well so the existing suite keeps
- * working.
+ * Uses osTicket's own rules (Ticket::checkStaffPerm), so department access,
+ * assignment, referral and role permissions count as in the core. This also
+ * applies to administrators.
  *
  * @package SubticketManager
  */
@@ -22,13 +18,32 @@ final class TicketAccessGuard
     /** @var callable|null fn(int $ticketId, string $perm): bool */
     private $override;
 
+    /**
+     * @param callable|null $override Decides per ticket ("view" or "link"), for tests
+     */
     public function __construct(?callable $override = null)
     {
         $this->override = $override;
     }
 
     /**
-     * May the current agent view the ticket?
+     * Check if an agent is working in the staff panel
+     *
+     * OSTSCPINC is set for pages below scp/ only. STAFFINC_DIR is no
+     * indicator, osTicket defines it for every request. Do not call this
+     * during plugin bootstrap, neither value is available yet.
+     */
+    public function isStaffRequest(): bool
+    {
+        global $thisstaff;
+
+        return defined('OSTSCPINC')
+            && $thisstaff instanceof \Staff
+            && $thisstaff->isStaff();
+    }
+
+    /**
+     * Check if the agent may see a ticket
      */
     public function canView(int $ticketId): bool
     {
@@ -36,11 +51,9 @@ final class TicketAccessGuard
     }
 
     /**
-     * May the current agent link or unlink the ticket?
+     * Check if the agent may link a ticket to others or unlink it
      *
-     * Requires the role permission osTicket uses for its own link feature
-     * (Ticket::PERM_LINK, "ticket.link"); falls back to edit on cores that
-     * predate it.
+     * Requires the role permission osTicket uses for its own link feature.
      */
     public function canLink(int $ticketId): bool
     {
@@ -48,24 +61,60 @@ final class TicketAccessGuard
     }
 
     /**
-     * Is a staff member authenticated for this request?
+     * Check if the agent's role in a department allows linking
+     *
+     * For tickets that are still being created: checkStaffPerm() needs the
+     * ticket thread, which does not exist at that point.
      */
-    public function hasStaff(): bool
+    public function canLinkIn(int $deptId): bool
     {
-        if ($this->override !== null) {
-            return true;
-        }
-
         global $thisstaff;
 
-        return is_object($thisstaff)
-            && method_exists($thisstaff, 'isStaff')
-            && $thisstaff->isStaff();
+        if (!$this->isStaffRequest()) {
+            return false;
+        }
+
+        $dept = \Dept::lookup($deptId);
+        $role = $dept ? $thisstaff->getRole($dept) : null;
+
+        return $role && $role->hasPerm(\Ticket::PERM_LINK);
+    }
+
+    /**
+     * Reduce a list of ticket IDs to those the agent sees in ticket lists
+     *
+     * One query for all tickets, with the rule of osTicket's queues.
+     *
+     * @param array<int, int> $ticketIds
+     * @return array<int, int>
+     */
+    public function filterVisible(array $ticketIds): array
+    {
+        global $thisstaff;
+
+        if (!$ticketIds || !$this->isStaffRequest()) {
+            return [];
+        }
+
+        $tickets = \Ticket::objects()
+            ->filter(['ticket_id__in' => $ticketIds])
+            ->filter($thisstaff->getTicketsVisibility())
+            ->distinct('ticket_id')
+            ->values_flat('ticket_id');
+
+        $visible = [];
+        foreach ($tickets as $row) {
+            $visible[] = (int)$row[0];
+        }
+
+        return $visible;
     }
 
     private function check(int $ticketId, string $perm): bool
     {
-        if ($ticketId < 1) {
+        global $thisstaff;
+
+        if ($ticketId < 1 || !$this->isStaffRequest()) {
             return false;
         }
 
@@ -73,27 +122,9 @@ final class TicketAccessGuard
             return (bool)($this->override)($ticketId, $perm);
         }
 
-        if (isset($GLOBALS['__test_ticket_access'])) {
-            return $GLOBALS['__test_ticket_access'] === true;
-        }
-
-        if (!$this->hasStaff() || !class_exists('Ticket')) {
-            return false;
-        }
-
-        global $thisstaff;
-
         $ticket = \Ticket::lookup($ticketId);
-        if (!$ticket || !method_exists($ticket, 'checkStaffPerm')) {
-            return false;
-        }
 
-        if ($perm === 'view') {
-            return (bool)$ticket->checkStaffPerm($thisstaff);
-        }
-
-        $permission = defined('Ticket::PERM_LINK') ? \Ticket::PERM_LINK : \Ticket::PERM_EDIT;
-
-        return (bool)$ticket->checkStaffPerm($thisstaff, $permission);
+        return $ticket
+            && $ticket->checkStaffPerm($thisstaff, $perm === 'link' ? \Ticket::PERM_LINK : null);
     }
 }
