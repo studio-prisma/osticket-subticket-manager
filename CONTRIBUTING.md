@@ -61,6 +61,15 @@ For anything touching access checks, the hand-off or the panel, also verify agai
 - **A new file under `src/` is listed in `.releaseinclude`.** CI builds the package on every pull request and fails otherwise.
 - **No hostnames, credentials, absolute paths or ticket data**, including in tests. Use `example.com` and the reserved documentation ranges.
 
+### Database changes are additive
+
+Rolling back a release only swaps the files, never the database. The previous version of the plugin therefore has to run on the newer schema.
+
+- Only add tables, columns and indexes. No dropping, renaming or changing the type of anything an older version reads or writes. Clean-up on uninstall is the only exception.
+- A new column is nullable or has a default, otherwise the older version can no longer insert rows.
+- Removing something takes two releases: first stop using it, drop it in a later one.
+- Before tagging a release with a schema change: install the new version, switch the files back to the previous release and check that it still reads and writes.
+
 ## Documentation
 
 Documentation is part of the change, not a follow-up.
